@@ -15,10 +15,23 @@ PWA mobile-first, en español, para organizar los partidos de pádel de un grupo
 - Gráficas: componente SVG propio, sin librería.
 - Zona horaria: Europe/Madrid.
 
+## Next.js 16.5: convenciones de este proyecto (¡distintas de versiones antiguas!)
+- Lee `AGENTS.md`. La documentación de la versión instalada está en `node_modules/next/dist/docs/`; consúltala antes de usar APIs de Next.
+- `cacheComponents` + `partialPrefetching` activados (por defecto en create-next-app).
+  - Todo acceso a cookies, params o la base de datos debe ir dentro de `<Suspense>` o `loading.tsx`. **Cada carpeta de ruta que carga datos lleva su propio `loading.tsx`** (reexporta `@/components/PageSkeleton`). Si solo está en el padre, Next avisa de "uncached data" y la navegación deja de ser instantánea.
+  - Los hooks de cliente que leen la URL (`usePathname`) también van dentro de `<Suspense>` (ver BottomNav).
+- No usar `Date.now()` en componentes (lo prohíbe el lint `react-hooks/purity`): usar `await requestNow()` de `src/server/view.ts`, que además llama a `connection()` para que los datos estén siempre frescos.
+- Lo que antes era middleware ahora es `src/proxy.ts` (función `proxy`).
+- Tras cada mutación: `revalidatePath("/", "layout")`.
+- Para la interfaz instantánea, `useOptimistic` + Server Action dentro de `startTransition` (ver `SignupPanel`).
+- Tests: Vitest 5, con la config en `vitest.config.mts`.
+- `scripts/seed.mts` se ejecuta con Node sin compilar, así que en `src/lib` los imports relativos llevan extensión `.ts` (`allowImportingTsExtensions`).
+
 ## Acceso (sin registro)
 - `/entrar?c=CODIGO` se compara con `GROUP_CODE` y genera una cookie firmada (`SESSION_SECRET`) de un año. El middleware bloquea todo lo demás sin esa cookie.
 - "¿Quién eres?": el `player_id` se guarda en una cookie y se puede cambiar desde "Yo".
-- Admin: `ADMIN_PIN` una vez por dispositivo, que deja una cookie de admin.
+- Admin: `ADMIN_PIN` una vez por dispositivo, que deja una cookie de admin. Se puede entrar con el PIN desde `/entrar` sin haber elegido jugador; hace falta para dar de alta a los primeros jugadores en prod. El proxy deja pasar si hay cookie de grupo **y** (jugador **o** admin).
+- El enlace para compartir es `/entrar?c=GROUP_CODE&next=/quedadas/<id>`. El proxy valida el código, pone la cookie y quita `c` de la URL.
 - Solo se guarda nombre o mote: nada de teléfonos ni emails.
 
 ## Secretos
@@ -32,10 +45,15 @@ PWA mobile-first, en español, para organizar los partidos de pádel de un grupo
   - Titulares = los N primeros por created_at; el resto es la lista de espera.
   - Si alguien se borra, sube el siguiente sin lógica extra.
 - **matches**: id, event_id, court, a1, a2, b1, b2, sets jsonb `[[6,4],[3,6],[4,2]]`, result (`A` | `B` | `draw`), status (`scheduled` | `pending` | `confirmed`), reported_by/at, confirmed_by/at.
-- **rating_history**: match_id, player_id, before, after, delta, played_at.
+- **rating_history**: match_id, player_id, rating_before, rating_after, delta, played_at.
 
 ## Reglas de negocio (decididas con el usuario)
-- **Quedadas:** cualquiera las crea. Solo quien la creó o el admin pueden editarla o cancelarla.
+- **Quedadas:**
+  - Cualquiera las crea. Solo quien la creó o el admin pueden editarla, cancelarla o reactivarla.
+  - Apuntarse se cierra cuando la quedada termina o se cancela.
+  - En la portada se ven hasta 12 h después de terminar.
+  - El admin puede apuntar o borrar a otros jugadores.
+  - `setMySignup(eventId, join)` es idempotente: recibe el estado deseado, no alterna.
 - **Partido sin terminar:**
   - Gana quien tenga más **sets terminados**.
   - Si empatan a sets, gana quien vaya por delante en el **set en curso**.
@@ -74,16 +92,21 @@ src/lib/        score, elo, pairing, stats, whatsapp (+ *.test.ts): lógica pura
 src/server/     db.ts, auth.ts, actions/*.ts
 src/middleware.ts
 supabase/schema.sql
-scripts/seed.ts (npm run seed: datos ficticios)
+scripts/seed.mts (npm run seed -- --force: BORRA todo y mete datos ficticios; solo en padel-dev)
 ```
 
 ## Entornos
 - Supabase *padel-dev* (datos de ejemplo) y *padel-prod* (datos reales). El plan gratis permite 2 proyectos.
+- Configuración al crear cada proyecto:
+  - Enable Data API = **sí**.
+  - Grant API access to new tables automatically = **no**.
+  - Enable RLS on new tables automatically = **sí**.
+  - Por tanto, `schema.sql` debe hacer `grant` explícito de las tablas **solo a `service_role`**, nunca a `anon` ni a `authenticated`.
 - Los proyectos gratis se pausan tras 7 días sin uso. Si molesta, añadir un cron de Vercel que haga un ping.
 
 ## Estado
 - [x] **Fase 1** — Plan y modelo de datos: repositorio Git, .gitignore, .env.example y este archivo.
-- [ ] **Fase 2** — Proyecto Next, schema, seed, acceso por código, jugadores, quedadas, WhatsApp, PWA. Requiere la cuenta de Supabase. Antes, actualizar Node a LTS (el PC tiene 20.10, que está fuera de soporte).
+- [x] **Fase 2** — Proyecto Next, schema, seed, acceso por código, jugadores (admin), quedadas (crear/editar/cancelar, apuntarse con respuesta optimista, lista de espera), WhatsApp, PWA (manifest e iconos). Probado contra *padel-dev*: smoke test de rutas y Server Actions.
 - [ ] **Fase 3** — Parejas (`pairing`) y resultados (`score`) con confirmación.
 - [ ] **Fase 4** — Ranking (`elo`), estadísticas (`stats`) y admin.
 - [ ] **Fase 5** — Despliegue: GitHub, Vercel y Supabase prod; enlace para el grupo.

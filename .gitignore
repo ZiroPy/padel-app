@@ -22,3 +22,4 @@ supabase/.temp/
 Thumbs.db
 *.log
 npm-debug.log*
+*.pem
