@@ -2,6 +2,8 @@
 import { revalidatePath } from "next/cache";
 import { isAdmin } from "../auth";
 import { db, UNIQUE_VIOLATION } from "../db";
+import { getPlayer } from "../queries";
+import { afterResultsChanged } from "../results";
 import { ratingForLevel } from "@/lib/levels";
 import type { ActionResult } from "@/lib/types";
 
@@ -50,15 +52,24 @@ export async function updatePlayer(_prev: ActionResult | null, formData: FormDat
   if (!level) return { ok: false, error: "Elige un nivel del 1 al 5" };
   const active = formData.get("active") === "on";
 
-  // TODO fase 4: al cambiar el nivel, recalcular el Elo desde cero en vez de resetear `rating`.
-  const rating = ratingForLevel(level);
+  const before = await getPlayer(id);
+  if (!before) return { ok: false, error: "El jugador no existe" };
   const { error } = await db()
     .from("players")
-    .update({ name, level, initial_rating: rating, rating, active })
+    .update({ name, level, initial_rating: ratingForLevel(level), active })
     .eq("id", id);
   if (error) {
     return { ok: false, error: error.code === UNIQUE_VIOLATION ? "Ya hay un jugador con ese nombre" : error.message };
   }
+  // El nivel fija los puntos de partida: si cambia, se recalcula todo el ranking.
+  if (before.level !== level) await afterResultsChanged();
   revalidatePath("/", "layout");
   return { ok: true };
+}
+
+/** Botón de emergencia del admin: recalcula todo el ranking desde cero. */
+export async function recalculateRanking(): Promise<void> {
+  if (!(await isAdmin())) return;
+  await afterResultsChanged();
+  revalidatePath("/", "layout");
 }

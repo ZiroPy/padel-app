@@ -21,6 +21,11 @@ export default async function MePage() {
             ? "Este dispositivo está asociado a tu jugador. Si alguien te deja su móvil, cámbialo aquí."
             : "Este dispositivo no tiene jugador elegido."}
         </p>
+        {me && (
+          <Link href={`/jugadores/${me.id}`} className={`w-full ${btn.primary}`}>
+            📈 Mi perfil y estadísticas
+          </Link>
+        )}
         <form action={forgetPlayer}>
           <button type="submit" className={`w-full ${btn.secondary}`}>
             {me ? "Cambiar de jugador" : "Elegir jugador"}

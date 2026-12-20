@@ -4,6 +4,7 @@ import { addDays, todayInMadrid } from "@/lib/dates";
 import { compareEvents } from "@/lib/events";
 import type { Match } from "@/lib/matches";
 import type { PastMatch } from "@/lib/pairing";
+import type { StatMatch } from "@/lib/stats";
 import type { PadelEvent, Player, Signup } from "@/lib/types";
 
 const PLAYER_COLUMNS = "id, name, level, initial_rating, rating, active";
@@ -100,4 +101,43 @@ export async function recentPastMatches(beforeDay: string): Promise<(PastMatch &
     await db().from("matches").select("event_id, a1, a2, b1, b2").in("event_id", [...dayOf.keys()]),
   ) as (PastMatch & { event_id: string })[];
   return rows.map((r) => ({ ...r, day: dayOf.get(r.event_id)! }));
+}
+
+// ---------- Estadísticas ----------
+
+/** Todos los partidos confirmados (de quedadas no canceladas), en orden cronológico. */
+export async function confirmedStatMatches(): Promise<StatMatch[]> {
+  const rows = check(
+    await db()
+      .from("matches")
+      .select("id, a1, a2, b1, b2, result, sets, event:events(day, starts_at, status)")
+      .eq("status", "confirmed")
+      .not("result", "is", null),
+  ) as unknown as (Omit<StatMatch, "played_at"> & { event: { day: string; starts_at: string | null; status: string } })[];
+  return rows
+    .filter((r) => r.event.status !== "cancelled")
+    .map(({ event, ...m }) => ({ ...m, played_at: event.starts_at ?? `${event.day}T12:00:00.000Z` }))
+    .sort((x, y) => x.played_at.localeCompare(y.played_at));
+}
+
+export type HistoryPoint = { match_id: string; rating_after: number; delta: number; played_at: string };
+
+/** Evolución de puntos de un jugador (un punto por partido). */
+export async function ratingHistoryOf(playerId: string): Promise<HistoryPoint[]> {
+  if (!isUuid(playerId)) return [];
+  const rows = check(
+    await db()
+      .from("rating_history")
+      .select("match_id, rating_after, delta, played_at")
+      .eq("player_id", playerId)
+      .order("played_at"),
+  ) as HistoryPoint[];
+  return rows.map((r) => ({ ...r, rating_after: Number(r.rating_after), delta: Number(r.delta) }));
+}
+
+/** Resultados pendientes de confirmar (para el admin), del más antiguo al más reciente. */
+export async function pendingMatches(): Promise<MatchWithEvent[]> {
+  return check(
+    await db().from("matches").select(MATCH_WITH_EVENT).eq("status", "pending").order("reported_at"),
+  ) as unknown as MatchWithEvent[];
 }

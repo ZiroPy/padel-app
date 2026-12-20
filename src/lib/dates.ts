@@ -116,3 +116,8 @@ export function addDays(day: string, days: number): string {
   const p = parseDay(day);
   return new Date(Date.UTC(p.year, p.month - 1, p.day + days)).toISOString().slice(0, 10);
 }
+
+/** Día (Madrid) de un instante ISO: "sáb 09/01". */
+export function formatDayOf(iso: string): string {
+  return formatDay(utcToMadridInputs(iso).date);
+}

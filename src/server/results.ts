@@ -1,5 +1,6 @@
 import "server-only";
 import { check, db } from "./db";
+import { recomputeRatings } from "./recompute";
 import { AUTO_CONFIRM_HOURS } from "@/lib/matches";
 
 /**
@@ -22,7 +23,9 @@ export async function applyAutoConfirm(now: number): Promise<number> {
 }
 
 /**
- * Se llama siempre que cambia un resultado confirmado.
- * TODO fase 4: recalcular el Elo desde cero (rating_history + players.rating).
+ * Se llama siempre que cambia un resultado confirmado (o el nivel inicial de un jugador):
+ * recalcula el Elo de todos desde cero.
  */
-export async function afterResultsChanged(): Promise<void> {}
+export async function afterResultsChanged(): Promise<void> {
+  await recomputeRatings(db());
+}

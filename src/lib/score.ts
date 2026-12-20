@@ -89,3 +89,8 @@ export function summarize(sets: SetScore[]): ScoreSummary {
 export function formatSets(sets: SetScore[]): string {
   return sets.map(([a, b]) => `${a}-${b}`).join(" ");
 }
+
+/** Marcador visto desde un equipo: para el B se dan la vuelta los juegos. */
+export function setsFromSide(sets: SetScore[], team: "A" | "B"): SetScore[] {
+  return team === "A" ? sets : sets.map(([a, b]) => [b, a] as SetScore);
+}

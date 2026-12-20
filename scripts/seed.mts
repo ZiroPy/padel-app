@@ -7,6 +7,7 @@ import { ratingForLevel } from "../src/lib/levels.ts";
 import { addDays, madridToUtc, todayInMadrid, utcToMadridInputs } from "../src/lib/dates.ts";
 import { pickPairing } from "../src/lib/pairing.ts";
 import { summarize, type SetScore } from "../src/lib/score.ts";
+import { recomputeRatings } from "../src/server/recompute.ts";
 
 const rawUrl = process.env.SUPABASE_URL;
 const url = rawUrl && new URL(rawUrl).origin; // tolera /rest/v1/ al final
@@ -235,6 +236,10 @@ async function main() {
 
   ok(await db.from("signups").insert(signups), "crear apuntados");
   ok(await db.from("matches").insert(matchRows), "crear partidos");
+
+  // Ranking Elo a partir de los partidos confirmados
+  const elo = await recomputeRatings(db);
+  console.log(`  Elo recalculado con ${elo.matches} partidos confirmados.`);
 
   const events = { length: upcoming.length + pastCount + 1 };
   console.log(`✔ ${players.length} jugadores, ${events.length} quedadas, ${signups.length} apuntados, ${matchRows.length} partidos.`);

@@ -96,6 +96,9 @@ PWA mobile-first, en español, para organizar los partidos de pádel de un grupo
   - Delta por jugador = `K·M·(S−E)`, con K = 32. Los dos compañeros reciben el mismo delta.
   - Margen: `M = 1 + min(|dif. juegos|, 8)/40` (entre 1 y 1,2). En empate, M = 1.
 - **Recalcular siempre desde cero:** al confirmar o corregir cualquier resultado, se recalcula todo el Elo en orden cronológico y se reescriben `rating_history` y `players.rating`.
+  - Orden: `starts_at` de la quedada (o el día a las 12:00 UTC si no tiene hora) y, a igualdad, id del partido. Solo cuentan partidos `confirmed` de quedadas no canceladas.
+  - `recompute.ts` no lleva `server-only` y usa imports relativos con `.ts` para que también lo use el seed.
+- **Ranking:** solo jugadores activos; quien aún no ha jugado sale al final sin posición; empates a puntos comparten posición. Racha: V / E / D.
 - **Emparejamiento:**
   - Fuerza bruta: 3 combinaciones con 4 jugadores, 315 con 8.
   - Coste = Σ |media A − media B| + 60 por cada pareja repetida de la última quedada del jugador + 20 por cada enfrentamiento repetido.
@@ -138,5 +141,5 @@ scripts/seed.mts (npm run seed -- --force: BORRA todo y mete datos ficticios; so
     - Página de error amable.
     - Probado contra *padel-dev* con un script del flujo completo vía Server Actions (crear, apuntar 10, comentario, confirmar, reserva, desconfirmar, cancelar/reactivar, editar).
 - [x] **Fase 3** — `score`, `pairing` y `matches` (lógica pura con tests). Generar, regenerar y ajustar partidos en la quedada. Página `/partidos/[id]` con marcador set a set, confirmación del rival, corrección, admin y autoconfirmación a las 48 h. Avisos en la portada. Seed con 14 quedadas pasadas y partidos simulados, un resultado pendiente para Javi y un partido de hoy sin resultado. Probado con un script de 29 comprobaciones contra *padel-dev*.
-- [ ] **Fase 4** — Ranking (`elo`), estadísticas (`stats`) y admin. Implementar el recálculo en `afterResultsChanged()` y llamarlo también al cambiar el nivel de un jugador (hay un TODO en `actions/players.ts`). Añadir historial y perfil.
+- [x] **Fase 4** — `elo` y `stats` (lógica pura con tests; 97 tests en total). `src/server/recompute.ts` recalcula todo el Elo desde cero y lo llaman `afterResultsChanged()`, el cambio de nivel de un jugador, cancelar o reactivar una quedada con partidos confirmados, el seed y el botón «Recalcular ranking» del admin. Páginas `/ranking`, `/jugadores/[id]` (gráfica SVG propia en `RatingChart`, mejor compañero, bestia negra e historial con ± puntos) y `/cara-a-cara?a=&b=` (formulario GET). En admin, lista de resultados por confirmar. Probado contra *padel-dev*: confirmar un resultado vía Server Action reescribe el historial (+4 filas) y conserva la suma de puntos; cambiar el nivel recalcula y deshacerlo deja los puntos igual.
 - [ ] **Fase 5** — Despliegue: GitHub, Vercel y Supabase prod; enlace para el grupo.

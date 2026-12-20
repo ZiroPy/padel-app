@@ -3,7 +3,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getCurrentPlayer, isAdmin, requirePlayer } from "../auth";
 import { check, db, UNIQUE_VIOLATION } from "../db";
-import { getEvent, getPlayer } from "../queries";
+import { getEvent, getEventMatches, getPlayer } from "../queries";
+import { afterResultsChanged } from "../results";
 import { madridToUtc, todayInMadrid } from "@/lib/dates";
 import { isTimeSlot, signupClosedReason } from "@/lib/events";
 import type { ActionResult, PadelEvent } from "@/lib/types";
@@ -139,6 +140,8 @@ export async function setEventCancelled(eventId: string, cancelled: boolean): Pr
   // Al reactivar vuelve a su fase: confirmada si tenía hora, club y plazas; si no, buscando gente.
   const status = cancelled ? "cancelled" : event.starts_at && event.venue && event.slots ? "confirmed" : "open";
   check(await db().from("events").update({ status }).eq("id", event.id));
+  // Los resultados de una quedada cancelada no cuentan para el ranking.
+  if ((await getEventMatches(event.id)).some((m) => m.status === "confirmed")) await afterResultsChanged();
   refreshAll();
   return { ok: true };
 }
