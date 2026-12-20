@@ -1,0 +1,24 @@
+# Secretos: NUNCA se suben
+.env
+.env*.local
+.env.*
+!.env.example
+
+# Dependencias y builds
+node_modules/
+.next/
+out/
+build/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Vercel / Supabase
+.vercel/
+supabase/.temp/
+
+# Sistema / editor
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
