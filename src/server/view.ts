@@ -2,6 +2,9 @@ import "server-only";
 import { headers } from "next/headers";
 import { connection } from "next/server";
 import { requireEnv } from "./session";
+import type { MatchView, PlayerView } from "@/components/MatchesSection";
+import type { Match } from "@/lib/matches";
+import { matchImbalance } from "@/lib/pairing";
 import type { Player, Signup, SignupWithName } from "@/lib/types";
 
 /** Añade el nombre a cada apuntado. */
@@ -28,4 +31,29 @@ export async function groupLinkTo(path: string): Promise<string> {
 export async function requestNow(): Promise<number> {
   await connection();
   return Date.now();
+}
+
+/** Partido listo para pintar: nombres, puntos y diferencia de nivel. */
+export function toMatchView(m: Match, players: Player[]): MatchView {
+  const byId = new Map(players.map((p) => [p.id, p]));
+  const pv = (id: string): PlayerView => {
+    const p = byId.get(id);
+    return { id, name: p?.name ?? "¿?", rating: p?.rating ?? 1000 };
+  };
+  const ratings = new Map([m.a1, m.a2, m.b1, m.b2].map((id) => [id, pv(id).rating]));
+  return {
+    id: m.id,
+    court: m.court,
+    a: [pv(m.a1), pv(m.a2)],
+    b: [pv(m.b1), pv(m.b2)],
+    status: m.status,
+    result: m.result,
+    sets: m.sets,
+    imbalance: matchImbalance({ a: [m.a1, m.a2], b: [m.b1, m.b2] }, ratings),
+  };
+}
+
+/** "Javi y Lucía" */
+export function teamLabel(pair: [{ name: string }, { name: string }]): string {
+  return `${pair[0].name} y ${pair[1].name}`;
 }

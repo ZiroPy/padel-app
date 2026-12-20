@@ -2,6 +2,8 @@ import "server-only";
 import { check, db } from "./db";
 import { addDays, todayInMadrid } from "@/lib/dates";
 import { compareEvents } from "@/lib/events";
+import type { Match } from "@/lib/matches";
+import type { PastMatch } from "@/lib/pairing";
 import type { PadelEvent, Player, Signup } from "@/lib/types";
 
 const PLAYER_COLUMNS = "id, name, level, initial_rating, rating, active";
@@ -53,4 +55,49 @@ export async function recentVenues(): Promise<string[]> {
 
 export function isUuid(value: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+// ---------- Partidos ----------
+
+export const MATCH_COLUMNS =
+  "id, event_id, court, a1, a2, b1, b2, sets, result, status, reported_by, reported_at, confirmed_by, confirmed_at";
+
+export type MatchEvent = Pick<PadelEvent, "id" | "day" | "time_slot" | "starts_at" | "duration_min" | "venue" | "status">;
+export type MatchWithEvent = Match & { event: MatchEvent };
+const MATCH_WITH_EVENT = `${MATCH_COLUMNS}, event:events(id, day, time_slot, starts_at, duration_min, venue, status)`;
+
+export async function getEventMatches(eventId: string): Promise<Match[]> {
+  return check(await db().from("matches").select(MATCH_COLUMNS).eq("event_id", eventId).order("court")) as Match[];
+}
+
+export async function getMatch(id: string): Promise<MatchWithEvent | null> {
+  if (!isUuid(id)) return null;
+  return check(await db().from("matches").select(MATCH_WITH_EVENT).eq("id", id).maybeSingle()) as unknown as MatchWithEvent | null;
+}
+
+/** Partidos (no programados a futuro) en los que juega un jugador, del más reciente al más antiguo. */
+export async function matchesOfPlayer(playerId: string, statuses: Match["status"][]): Promise<MatchWithEvent[]> {
+  if (!isUuid(playerId)) return [];
+  const rows = check(
+    await db()
+      .from("matches")
+      .select(MATCH_WITH_EVENT)
+      .or(`a1.eq.${playerId},a2.eq.${playerId},b1.eq.${playerId},b2.eq.${playerId}`)
+      .in("status", statuses)
+      .limit(50),
+  ) as unknown as MatchWithEvent[];
+  return rows.sort((x, y) => y.event.day.localeCompare(x.event.day));
+}
+
+/** Partidos de quedadas anteriores a `beforeDay` (para no repetir parejas al emparejar). */
+export async function recentPastMatches(beforeDay: string): Promise<(PastMatch & { day: string })[]> {
+  const events = check(
+    await db().from("events").select("id, day").lt("day", beforeDay).neq("status", "cancelled").order("day", { ascending: false }).limit(30),
+  ) as { id: string; day: string }[];
+  if (events.length === 0) return [];
+  const dayOf = new Map(events.map((e) => [e.id, e.day]));
+  const rows = check(
+    await db().from("matches").select("event_id, a1, a2, b1, b2").in("event_id", [...dayOf.keys()]),
+  ) as (PastMatch & { event_id: string })[];
+  return rows.map((r) => ({ ...r, day: dayOf.get(r.event_id)! }));
 }

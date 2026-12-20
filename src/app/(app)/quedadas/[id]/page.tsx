@@ -5,25 +5,30 @@ import {
   CancelEventButton,
   ReopenEventButton,
 } from "@/components/EventAdminControls";
+import { MatchesSection } from "@/components/MatchesSection";
 import { SignupPanel } from "@/components/SignupPanel";
 import { badge, btn, card } from "@/components/ui";
 import { formatEventWhen, signupClosedReason } from "@/lib/events";
+import { canRearrange, sameRoster } from "@/lib/matches";
 import { sortSignups } from "@/lib/signups";
 import { buildEventMessage, whatsappUrl } from "@/lib/whatsapp";
 import { getCurrentPlayer, isAdmin } from "@/server/auth";
-import { getEvent, listPlayers } from "@/server/queries";
-import { groupLinkTo, requestNow, withNames } from "@/server/view";
+import { getEvent, getEventMatches, listPlayers } from "@/server/queries";
+import { applyAutoConfirm } from "@/server/results";
+import { groupLinkTo, requestNow, toMatchView, withNames } from "@/server/view";
 
 export const metadata = { title: "Quedada" };
 
 export default async function EventPage({ params }: PageProps<"/quedadas/[id]">) {
   const now = await requestNow();
   const { id } = await params;
-  const [event, players, me, admin] = await Promise.all([
+  await applyAutoConfirm(now);
+  const [event, players, me, admin, matches] = await Promise.all([
     getEvent(id),
     listPlayers({ includeInactive: true }),
     getCurrentPlayer(),
     isAdmin(),
+    getEventMatches(id),
   ]);
   if (!event) notFound();
 
@@ -33,6 +38,14 @@ export default async function EventPage({ params }: PageProps<"/quedadas/[id]">)
   const closedReason = signupClosedReason(event, now);
   const canManage = admin || (!!me && event.created_by === me.id);
   const creator = players.find((p) => p.id === event.created_by);
+
+  // Partidos: cuando está confirmada y con todos los que juegan
+  const roster = confirmed && event.slots ? signups.slice(0, event.slots).map((s) => s.player_id) : [];
+  const full = confirmed && event.slots !== null && roster.length === event.slots;
+  const canArrange =
+    full &&
+    canRearrange(matches) &&
+    (admin || (!!me && (event.created_by === me.id || roster.includes(me.id))));
 
   const message = buildEventMessage({
     status: event.status,
@@ -99,9 +112,16 @@ export default async function EventPage({ params }: PageProps<"/quedadas/[id]">)
         Compartir en WhatsApp
       </a>
 
-      {confirmed && event.slots !== null && signups.length >= event.slots && (
-        <section className={`${card} text-sm text-muted`}>
-          ✅ Quedada completa. Las parejas equilibradas llegarán en la fase 3.
+      {(full || matches.length > 0) && !cancelled && (
+        <section className="space-y-3">
+          <h2 className="font-semibold">Partidos</h2>
+          <MatchesSection
+            eventId={event.id}
+            matches={matches.map((m) => toMatchView(m, players))}
+            canArrange={canArrange}
+            stale={matches.length > 0 && !sameRoster(matches, roster)}
+            meId={me?.id ?? null}
+          />
         </section>
       )}
 

@@ -2,18 +2,37 @@ import Link from "next/link";
 import { SignupPanel } from "@/components/SignupPanel";
 import { badge, btn, card } from "@/components/ui";
 import { formatEventWhen, isUpcoming, signupClosedReason } from "@/lib/events";
+import { canConfirm } from "@/lib/matches";
+import { formatSets } from "@/lib/score";
 import { getCurrentPlayer } from "@/server/auth";
-import { listPlayers, listUpcomingEvents } from "@/server/queries";
-import { requestNow, withNames } from "@/server/view";
+import { listPlayers, listUpcomingEvents, matchesOfPlayer } from "@/server/queries";
+import { applyAutoConfirm } from "@/server/results";
+import { requestNow, teamLabel, toMatchView, withNames } from "@/server/view";
 
 export default async function HomePage() {
   const now = await requestNow();
+  await applyAutoConfirm(now);
   const [me, events, players] = await Promise.all([
     getCurrentPlayer(),
     listUpcomingEvents(new Date(now)),
     listPlayers({ includeInactive: true }),
   ]);
   const upcoming = events.filter((e) => isUpcoming(e, now));
+
+  // Tareas pendientes del jugador: confirmar resultados del rival o apuntar los suyos.
+  const myOpenMatches = me ? await matchesOfPlayer(me.id, ["scheduled", "pending"]) : [];
+  const tasks = myOpenMatches
+    .filter((m) => m.event.status !== "cancelled")
+    .flatMap((m) => {
+      const v = toMatchView(m, players);
+      const vs = `${teamLabel(v.a)} vs ${teamLabel(v.b)}`;
+      if (m.status === "pending" && canConfirm(m, me!.id, false)) {
+        return [{ id: m.id, title: "Confirma el resultado", detail: `${vs} · ${formatSets(m.sets ?? [])}` }];
+      }
+      const started = m.event.starts_at && new Date(m.event.starts_at).getTime() <= now;
+      if (m.status === "scheduled" && started) return [{ id: m.id, title: "Apunta el resultado", detail: vs }];
+      return [];
+    });
 
   return (
     <div className="space-y-5">
@@ -26,6 +45,17 @@ export default async function HomePage() {
           + Nueva
         </Link>
       </header>
+
+      {tasks.length > 0 && (
+        <section className="space-y-2">
+          {tasks.map((t) => (
+            <Link key={t.id} href={`/partidos/${t.id}`} className="block rounded-2xl border border-warn bg-warn-soft p-3">
+              <p className="font-semibold text-warn">⚠️ {t.title} ›</p>
+              <p className="truncate text-sm">{t.detail}</p>
+            </Link>
+          ))}
+        </section>
+      )}
 
       {upcoming.length === 0 ? (
         <div className={`${card} text-center text-muted`}>

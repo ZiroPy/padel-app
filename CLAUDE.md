@@ -25,6 +25,7 @@ PWA mobile-first, en español, para organizar los partidos de pádel de un grupo
 - Tras cada mutación: `revalidatePath("/", "layout")`.
 - Para la interfaz instantánea, `useOptimistic` + Server Action dentro de `startTransition` (ver `SignupPanel`).
 - Tests: Vitest 5, con la config en `vitest.config.mts`. A veces, la primera ejecución justo después de cambiar archivos falla con "Cannot read properties of undefined (reading 'config')"; al repetir pasa. Es un problema de caché de Vitest, no de los tests.
+- **Probar Server Actions desde un script:** codificar los argumentos con `encodeReply` de `next/dist/compiled/react-server-dom-turbopack/client.edge` y hacer POST a la página con la cabecera `Next-Action: <id>`. El id sale de `.next/dev/server/app/**/server-reference-manifest.json`, pero solo después de haber visitado esa página en dev. Así se probaron las fases 2 y 3; los scripts eran temporales y no están en el repo.
 - `error.tsx` recibe `retry` (no `reset`). Hay uno en `(app)/` con un mensaje amable, pensado para cuando Supabase está pausado.
 - Tras crear una ruta nueva, `npx next typegen` regenera los tipos `PageProps<"/ruta">`.
 - `scripts/seed.mts` se ejecuta con Node sin compilar, así que en `src/lib` los imports relativos llevan extensión `.ts` (`allowImportingTsExtensions`).
@@ -71,12 +72,23 @@ PWA mobile-first, en español, para organizar los partidos de pádel de un grupo
   - Un set está terminado con 6 y 2 de diferencia, o con 7-5 o 7-6.
   - Máximo 3 sets; solo el último puede quedar sin terminar.
   - Ejemplo: 6-4, 3-6, 4-2 → gana A.
+- **Partidos (fase 3):**
+  - Se generan en una quedada `confirmed` con al menos `slots` apuntados. Juegan los `slots` primeros por orden de apuntado.
+  - Pueden generar, regenerar o ajustar: los que juegan, quien creó la quedada o el admin. Solo mientras todos los partidos estén en `scheduled` (`canRearrange`).
+  - Si la lista de jugadores cambia después de generarlos (`sameRoster`), se avisa para que se regeneren.
+  - Penalización por repetir: se compara con los partidos de la última quedada de cada jugador (`lastMatchesByPlayer` + `recentPastMatches`).
+  - Regenerar borra los partidos `scheduled` y los vuelve a insertar. `unique(event_id, court)` evita duplicados si dos personas generan a la vez.
 - **Resultados:**
+  - Solo se puede apuntar el resultado cuando el partido ha empezado (el admin, siempre).
   - Un jugador del partido lo apunta y queda en `pending`.
   - Lo confirma alguien del equipo rival → `confirmed`.
   - Si el rival lo corrige, pasa a quedar pendiente de confirmar por el otro equipo.
   - Se autoconfirma a las 48 h; se evalúa en diferido, al cargar las páginas o al recalcular.
-  - El admin puede confirmar o corregir cualquier resultado.
+  - El admin puede confirmar o corregir cualquier resultado. Si lo apunta o corrige el admin, queda `confirmed` directamente.
+  - Una vez confirmado, solo el admin lo cambia.
+  - Autoconfirmación: `applyAutoConfirm(now)` en `src/server/results.ts` se llama al cargar la portada, la quedada y el partido. No hace falta cron. Lo autoconfirmado queda con `confirmed_by` = null.
+  - **Gancho para la fase 4:** `afterResultsChanged()` en `src/server/results.ts` se llama siempre que cambia un resultado confirmado. Ahí irá el recálculo del Elo.
+  - La portada muestra avisos al jugador: "Confirma el resultado" y "Apunta el resultado" (partido empezado y sin resultado).
 - **Elo inicial:** el admin asigna un nivel de 1 a 5 → 850 / 925 / 1000 / 1075 / 1150.
 - **Elo de dobles:**
   - Rating de la pareja = media de sus dos jugadores.
@@ -125,6 +137,6 @@ scripts/seed.mts (npm run seed -- --force: BORRA todo y mete datos ficticios; so
     - Quedadas en dos fases (migración 002), con página `/quedadas/[id]/confirmar`.
     - Página de error amable.
     - Probado contra *padel-dev* con un script del flujo completo vía Server Actions (crear, apuntar 10, comentario, confirmar, reserva, desconfirmar, cancelar/reactivar, editar).
-- [ ] **Fase 3** — Parejas (`pairing`) y resultados (`score`) con confirmación.
-- [ ] **Fase 4** — Ranking (`elo`), estadísticas (`stats`) y admin.
+- [x] **Fase 3** — `score`, `pairing` y `matches` (lógica pura con tests). Generar, regenerar y ajustar partidos en la quedada. Página `/partidos/[id]` con marcador set a set, confirmación del rival, corrección, admin y autoconfirmación a las 48 h. Avisos en la portada. Seed con 14 quedadas pasadas y partidos simulados, un resultado pendiente para Javi y un partido de hoy sin resultado. Probado con un script de 29 comprobaciones contra *padel-dev*.
+- [ ] **Fase 4** — Ranking (`elo`), estadísticas (`stats`) y admin. Implementar el recálculo en `afterResultsChanged()` y llamarlo también al cambiar el nivel de un jugador (hay un TODO en `actions/players.ts`). Añadir historial y perfil.
 - [ ] **Fase 5** — Despliegue: GitHub, Vercel y Supabase prod; enlace para el grupo.
