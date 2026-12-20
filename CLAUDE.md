@@ -39,7 +39,8 @@ PWA mobile-first, en español, para organizar los partidos de pádel de un grupo
 
 ## Secretos
 - Viven en `.env.local` (ignorado por git). `.env.example` documenta las variables sin valores.
-- Variables: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GROUP_CODE`, `ADMIN_PIN`, `SESSION_SECRET`.
+- Variables: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `GROUP_CODE`, `ADMIN_PIN`, `SESSION_SECRET` y `CRON_SECRET` (la del cron).
+- Los de producción están en `.env.prod.local` (ignorado; Next no lo carga) para pegarlos en Vercel. Son distintos de los de desarrollo.
 
 ## Modelo de datos (`supabase/schema.sql`)
 - **players**: id, name (único), level 1-5, initial_rating, rating (caché), active, created_at.
@@ -130,7 +131,9 @@ scripts/seed.mts (npm run seed -- --force: BORRA todo y mete datos ficticios; so
   - Grant API access to new tables automatically = **no**.
   - Enable RLS on new tables automatically = **sí**.
   - Por tanto, `schema.sql` debe hacer `grant` explícito de las tablas **solo a `service_role`**, nunca a `anon` ni a `authenticated`.
-- Los proyectos gratis se pausan tras 7 días sin uso. Si molesta, añadir un cron de Vercel que haga un ping.
+- Los proyectos gratis se pausan tras 7 días sin uso. Lo evita un cron diario de Vercel (`vercel.json`) que llama a `/api/ping`, protegido con `CRON_SECRET` y excluido del proxy.
+- Vercel usa la región `fra1` (`vercel.json`), la misma que Supabase prod (Frankfurt), para que las consultas sean rápidas.
+- Los pasos del despliegue están en `DESPLIEGUE.md`.
 
 ## Estado
 - [x] **Fase 1** — Plan y modelo de datos: repositorio Git, .gitignore, .env.example y este archivo.
@@ -142,4 +145,4 @@ scripts/seed.mts (npm run seed -- --force: BORRA todo y mete datos ficticios; so
     - Probado contra *padel-dev* con un script del flujo completo vía Server Actions (crear, apuntar 10, comentario, confirmar, reserva, desconfirmar, cancelar/reactivar, editar).
 - [x] **Fase 3** — `score`, `pairing` y `matches` (lógica pura con tests). Generar, regenerar y ajustar partidos en la quedada. Página `/partidos/[id]` con marcador set a set, confirmación del rival, corrección, admin y autoconfirmación a las 48 h. Avisos en la portada. Seed con 14 quedadas pasadas y partidos simulados, un resultado pendiente para Javi y un partido de hoy sin resultado. Probado con un script de 29 comprobaciones contra *padel-dev*.
 - [x] **Fase 4** — `elo` y `stats` (lógica pura con tests; 97 tests en total). `src/server/recompute.ts` recalcula todo el Elo desde cero y lo llaman `afterResultsChanged()`, el cambio de nivel de un jugador, cancelar o reactivar una quedada con partidos confirmados, el seed y el botón «Recalcular ranking» del admin. Páginas `/ranking`, `/jugadores/[id]` (gráfica SVG propia en `RatingChart`, mejor compañero, bestia negra e historial con ± puntos) y `/cara-a-cara?a=&b=` (formulario GET). En admin, lista de resultados por confirmar. Probado contra *padel-dev*: confirmar un resultado vía Server Action reescribe el historial (+4 filas) y conserva la suma de puntos; cambiar el nivel recalcula y deshacerlo deja los puntos igual.
-- [ ] **Fase 5** — Despliegue: GitHub, Vercel y Supabase prod; enlace para el grupo.
+- [ ] **Fase 5** — Despliegue: GitHub, Vercel y Supabase prod; enlace para el grupo. *En curso:* código preparado (cron, región, `.env.prod.local`, `DESPLIEGUE.md`). Falta que el usuario cree las cuentas y los proyectos.
