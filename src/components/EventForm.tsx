@@ -1,100 +1,145 @@
 "use client";
 import { useActionState } from "react";
-import type { ActionResult } from "@/lib/types";
+import { TIME_SLOTS } from "@/lib/events";
+import type { ActionResult, TimeSlot } from "@/lib/types";
 import { btn, input, label } from "./ui";
+
+type Plan = { day: string; time_slot: TimeSlot; notes: string };
+type Details = { time: string; venue: string; slots: 4 | 8; duration: number };
 
 type Props = {
   action: (prev: ActionResult | null, formData: FormData) => Promise<ActionResult>;
-  venues: string[];
-  defaults: { id?: string; date: string; time: string; venue: string; slots: 4 | 8; duration: number; notes: string };
-  showJoinMe: boolean;
   submitLabel: string;
+  id?: string;
+  /** Día, franja y notas (crear / editar). */
+  plan?: Plan;
+  /** Hora, club, plazas y duración (confirmar / editar una confirmada). */
+  details?: Details;
+  venues?: string[];
+  showJoinMe?: boolean;
+  /** Gente disponible ahora mismo (para avisar al confirmar si sobra o falta). */
+  available?: number;
 };
 
-export function EventForm({ action, venues, defaults, showJoinMe, submitLabel }: Props) {
+const radioCard =
+  "flex h-12 cursor-pointer items-center justify-center rounded-xl border border-line bg-card font-semibold has-[:checked]:border-accent has-[:checked]:bg-accent-soft has-[:checked]:text-accent";
+
+export function EventForm({ action, submitLabel, id, plan, details, venues = [], showJoinMe, available }: Props) {
   const [state, formAction, pending] = useActionState(action, null);
 
   return (
     <form action={formAction} className="space-y-4">
-      {defaults.id && <input type="hidden" name="id" value={defaults.id} />}
+      {id && <input type="hidden" name="id" value={id} />}
 
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label htmlFor="date" className={label}>
-            Día
-          </label>
-          <input id="date" name="date" type="date" required defaultValue={defaults.date} className={input} />
-        </div>
-        <div>
-          <label htmlFor="time" className={label}>
-            Hora
-          </label>
-          <input id="time" name="time" type="time" step={900} required defaultValue={defaults.time} className={input} />
-        </div>
-      </div>
-
-      <div>
-        <label htmlFor="venue" className={label}>
-          Club / pista
-        </label>
-        <input
-          id="venue"
-          name="venue"
-          required
-          maxLength={80}
-          list="venues"
-          placeholder="Ej.: Club Norte, pistas 3 y 4"
-          defaultValue={defaults.venue}
-          className={input}
-          autoComplete="off"
-        />
-        <datalist id="venues">
-          {venues.map((v) => (
-            <option key={v} value={v} />
-          ))}
-        </datalist>
-      </div>
-
-      <fieldset>
-        <legend className={label}>Plazas</legend>
-        <div className="grid grid-cols-2 gap-3">
-          {([4, 8] as const).map((n) => (
-            <label
-              key={n}
-              className="flex h-12 cursor-pointer items-center justify-center rounded-xl border border-line bg-card font-semibold has-[:checked]:border-accent has-[:checked]:bg-accent-soft has-[:checked]:text-accent"
-            >
-              <input type="radio" name="slots" value={n} defaultChecked={defaults.slots === n} className="sr-only" />
-              {n} · {n === 4 ? "1 pista" : "2 pistas"}
+      {plan && (
+        <>
+          <div>
+            <label htmlFor="day" className={label}>
+              Día
             </label>
-          ))}
+            <input id="day" name="day" type="date" required defaultValue={plan.day} className={input} />
+          </div>
+
+          <fieldset>
+            <legend className={label}>Franja</legend>
+            <div className="grid grid-cols-3 gap-2">
+              {TIME_SLOTS.map((s) => (
+                <label key={s.value} className={radioCard}>
+                  <input
+                    type="radio"
+                    name="time_slot"
+                    value={s.value}
+                    required
+                    defaultChecked={plan.time_slot === s.value}
+                    className="sr-only"
+                  />
+                  {s.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </>
+      )}
+
+      {details && (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="time" className={label}>
+                Hora
+              </label>
+              <input id="time" name="time" type="time" step={900} required defaultValue={details.time} className={input} />
+            </div>
+            <div>
+              <label htmlFor="duration" className={label}>
+                Duración
+              </label>
+              <select id="duration" name="duration" defaultValue={details.duration} className={input}>
+                <option value={60}>60 min</option>
+                <option value={90}>90 min</option>
+                <option value={120}>120 min</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label htmlFor="venue" className={label}>
+              Club / pista
+            </label>
+            <input
+              id="venue"
+              name="venue"
+              required
+              maxLength={80}
+              list="venues"
+              placeholder="Ej.: Club Norte, pistas 3 y 4"
+              defaultValue={details.venue}
+              className={input}
+              autoComplete="off"
+            />
+            <datalist id="venues">
+              {venues.map((v) => (
+                <option key={v} value={v} />
+              ))}
+            </datalist>
+          </div>
+
+          <fieldset>
+            <legend className={label}>Plazas</legend>
+            <div className="grid grid-cols-2 gap-3">
+              {([4, 8] as const).map((n) => (
+                <label key={n} className={radioCard}>
+                  <input type="radio" name="slots" value={n} defaultChecked={details.slots === n} className="sr-only" />
+                  {n} · {n === 4 ? "1 pista" : "2 pistas"}
+                </label>
+              ))}
+            </div>
+            {available !== undefined && (
+              <p className="mt-2 text-sm text-muted">
+                Hay {available} {available === 1 ? "disponible" : "disponibles"}. Si sobra gente, juegan los primeros en
+                apuntarse y el resto queda de reserva.
+              </p>
+            )}
+          </fieldset>
+        </>
+      )}
+
+      {plan && (
+        <div>
+          <label htmlFor="notes" className={label}>
+            Notas (opcional)
+          </label>
+          <textarea
+            id="notes"
+            name="notes"
+            maxLength={300}
+            rows={2}
+            defaultValue={plan.notes}
+            placeholder="Ej.: mejor a partir de las 18:00"
+            className={`${input} h-auto py-2`}
+          />
         </div>
-      </fieldset>
-
-      <div>
-        <label htmlFor="duration" className={label}>
-          Duración
-        </label>
-        <select id="duration" name="duration" defaultValue={defaults.duration} className={input}>
-          <option value={60}>60 min</option>
-          <option value={90}>90 min</option>
-          <option value={120}>120 min</option>
-        </select>
-      </div>
-
-      <div>
-        <label htmlFor="notes" className={label}>
-          Notas (opcional)
-        </label>
-        <textarea
-          id="notes"
-          name="notes"
-          maxLength={300}
-          rows={2}
-          defaultValue={defaults.notes}
-          placeholder="Ej.: traigo bolas nuevas"
-          className={`${input} h-auto py-2`}
-        />
-      </div>
+      )}
 
       {showJoinMe && (
         <label className="flex items-center gap-3 text-sm">

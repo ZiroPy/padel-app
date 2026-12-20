@@ -1,44 +1,70 @@
 import { describe, expect, it } from "vitest";
-import { buildEventMessage, whatsappUrl } from "./whatsapp.ts";
+import { buildEventMessage, whatsappUrl, type EventSummary } from "./whatsapp.ts";
 
-const base = {
-  startsAt: "2027-01-09T09:00:00.000Z", // sáb 09/01 10:00 en Madrid
+const p = (name: string, note: string | null = null) => ({ name, note });
+
+const open: EventSummary = {
+  status: "open",
+  day: "2027-01-09",
+  timeSlot: "tarde",
+  startsAt: null,
   durationMin: 90,
-  venue: "Club Norte",
-  slots: 4,
-  cancelled: false,
-  confirmed: ["Ana", "Luis", "Pepe"],
-  waitlist: [] as string[],
-  link: "https://padel.example/quedadas/1",
+  venue: null,
+  slots: null,
+  players: [p("Ana"), p("Luis", "desde las 19"), p("Pepe")],
+  link: "https://padel.example/q/1",
 };
 
-describe("buildEventMessage", () => {
-  it("resume la quedada con plazas libres", () => {
-    expect(buildEventMessage(base)).toBe(
+const confirmed: EventSummary = {
+  ...open,
+  status: "confirmed",
+  startsAt: "2027-01-09T17:30:00.000Z", // 18:30 Madrid
+  venue: "Club Norte",
+  slots: 4,
+};
+
+describe("buildEventMessage · buscando gente", () => {
+  it("pregunta por el día y la franja, con disponibles y comentarios", () => {
+    expect(buildEventMessage(open)).toBe(
       [
-        "🎾 *Pádel sáb 09/01 · 10:00-11:30*",
-        "📍 Club Norte · 4 plazas",
-        "✅ Van (3): Ana, Luis, Pepe",
-        "🙋 Falta 1",
-        "👉 Apúntate aquí: https://padel.example/quedadas/1",
+        "🎾 *¿Pádel el sáb 09/01 por la tarde?*",
+        "🙋 Disponibles (3): Ana, Luis (desde las 19), Pepe",
+        "🕒 Hora y club, cuando sepamos cuántos somos",
+        "👉 Apúntate si puedes: https://padel.example/q/1",
       ].join("\n"),
     );
   });
 
-  it("marca completo y muestra la lista de espera", () => {
-    const msg = buildEventMessage({ ...base, confirmed: ["Ana", "Luis", "Pepe", "Sara"], waitlist: ["Juan"] });
-    expect(msg).toContain("🔒 Completo");
-    expect(msg).toContain("⏳ Espera: Juan");
-  });
-
   it("sin apuntados", () => {
-    const msg = buildEventMessage({ ...base, confirmed: [], slots: 8 });
-    expect(msg).toContain("Aún no se ha apuntado nadie");
-    expect(msg).toContain("Faltan 8");
+    expect(buildEventMessage({ ...open, players: [] })).toContain("Aún no se ha apuntado nadie");
+  });
+});
+
+describe("buildEventMessage · confirmada", () => {
+  it("hora, club, quién juega y cuántos faltan", () => {
+    expect(buildEventMessage(confirmed)).toBe(
+      [
+        "✅ *Pádel confirmado · sáb 09/01 · 18:30-20:00*",
+        "📍 Club Norte · 4 plazas",
+        "👥 Juegan (3): Ana, Luis (desde las 19), Pepe",
+        "🙋 Falta 1",
+        "👉 https://padel.example/q/1",
+      ].join("\n"),
+    );
   });
 
-  it("cancelada", () => {
-    expect(buildEventMessage({ ...base, cancelled: true })).toContain("CANCELADO");
+  it("completa: los que sobran van a reserva por orden de apuntado", () => {
+    const msg = buildEventMessage({ ...confirmed, players: [p("A"), p("B"), p("C"), p("D"), p("E"), p("F")] });
+    expect(msg).toContain("👥 Juegan (4): A, B, C, D");
+    expect(msg).toContain("🔒 Completo");
+    expect(msg).toContain("⏳ Reserva: E, F");
+  });
+});
+
+describe("buildEventMessage · cancelada", () => {
+  it("con y sin hora", () => {
+    expect(buildEventMessage({ ...open, status: "cancelled" })).toContain("CANCELADO · sáb 09/01 por la tarde");
+    expect(buildEventMessage({ ...confirmed, status: "cancelled" })).toContain("CANCELADO · sáb 09/01 · 18:30-20:00");
   });
 });
 

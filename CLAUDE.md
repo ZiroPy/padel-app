@@ -24,7 +24,9 @@ PWA mobile-first, en español, para organizar los partidos de pádel de un grupo
 - Lo que antes era middleware ahora es `src/proxy.ts` (función `proxy`).
 - Tras cada mutación: `revalidatePath("/", "layout")`.
 - Para la interfaz instantánea, `useOptimistic` + Server Action dentro de `startTransition` (ver `SignupPanel`).
-- Tests: Vitest 5, con la config en `vitest.config.mts`.
+- Tests: Vitest 5, con la config en `vitest.config.mts`. A veces, la primera ejecución justo después de cambiar archivos falla con "Cannot read properties of undefined (reading 'config')"; al repetir pasa. Es un problema de caché de Vitest, no de los tests.
+- `error.tsx` recibe `retry` (no `reset`). Hay uno en `(app)/` con un mensaje amable, pensado para cuando Supabase está pausado.
+- Tras crear una ruta nueva, `npx next typegen` regenera los tipos `PageProps<"/ruta">`.
 - `scripts/seed.mts` se ejecuta con Node sin compilar, así que en `src/lib` los imports relativos llevan extensión `.ts` (`allowImportingTsExtensions`).
 
 ## Acceso (sin registro)
@@ -40,16 +42,24 @@ PWA mobile-first, en español, para organizar los partidos de pádel de un grupo
 
 ## Modelo de datos (`supabase/schema.sql`)
 - **players**: id, name (único), level 1-5, initial_rating, rating (caché), active, created_at.
-- **events** (quedadas): id, starts_at, duration_min (90), venue, slots (4 u 8), created_by, status (`open` | `cancelled`), notes.
-- **signups**: (event_id, player_id) únicos, más created_at.
-  - Titulares = los N primeros por created_at; el resto es la lista de espera.
+- **events** (quedadas): id, day (date), time_slot (`manana` | `tarde` | `noche`), starts_at?, duration_min (90), venue?, slots? (4 u 8), created_by, status (`open` | `confirmed` | `cancelled`), notes.
+  - `open` = "buscando gente": starts_at, venue y slots pueden ser null.
+  - `confirmed` exige starts_at, venue y slots (constraint `events_confirmed_complete`).
+- **signups**: (event_id, player_id) únicos, más note (≤ 60, "desde las 19") y created_at.
+  - Si la quedada está confirmada: juegan los N primeros por created_at; el resto es la reserva.
   - Si alguien se borra, sube el siguiente sin lógica extra.
+- **Migraciones:** `schema.sql` es siempre el esquema completo, para proyectos nuevos. Los cambios para proyectos ya creados van en `supabase/migrations/NNN_*.sql`, que el usuario ejecuta en el SQL Editor. La 002 (quedadas en dos fases) está aplicada en *padel-dev*.
 - **matches**: id, event_id, court, a1, a2, b1, b2, sets jsonb `[[6,4],[3,6],[4,2]]`, result (`A` | `B` | `draw`), status (`scheduled` | `pending` | `confirmed`), reported_by/at, confirmed_by/at.
 - **rating_history**: match_id, player_id, rating_before, rating_after, delta, played_at.
 
 ## Reglas de negocio (decididas con el usuario)
-- **Quedadas:**
-  - Cualquiera las crea. Solo quien la creó o el admin pueden editarla, cancelarla o reactivarla.
+- **Quedadas en dos fases** (cambio pedido por el usuario tras la fase 2: al crear aún no se sabe cuántos irán, ni la hora, ni el club):
+  1. **Crear** (cualquiera): día + franja obligatorios, más notas → `open` ("Buscando gente"). Apuntarse sin límite ("Puedo ir" / "Ya no puedo"), con un comentario corto opcional.
+  2. **Confirmar** (quien la creó o el admin): hora (propuesta según la franja), club y plazas (se sugieren 8 si hay 8 o más disponibles; si no, 4) → `confirmed`. Juegan los primeros en apuntarse y el resto queda de reserva. Se puede seguir apuntando gente después de confirmar: entra como reserva.
+  3. **Desconfirmar** (`reopenEvent`): vuelve a `open`, borra la hora y conserva club y plazas para proponerlos al confirmar de nuevo.
+  - Sin horarios tipo Doodle: decisión del usuario, basta el comentario.
+  - Solo quien la creó o el admin pueden editarla, confirmarla, cancelarla o reactivarla. Al reactivar vuelve a `confirmed` si tiene hora, club y plazas; si no, a `open`.
+  - Sin confirmar, apuntarse se cierra al acabar el día de la quedada (hora de Madrid).
   - Apuntarse se cierra cuando la quedada termina o se cancela.
   - En la portada se ven hasta 12 h después de terminar.
   - El admin puede apuntar o borrar a otros jugadores.
@@ -82,7 +92,10 @@ PWA mobile-first, en español, para organizar los partidos de pádel de un grupo
 - **Estadísticas:**
   - Mejor compañero: mayor % de victorias juntos, con al menos 3 partidos.
   - Bestia negra: el rival contra el que más derrotas tienes, con al menos 3 partidos; en caso de empate, decide el % de derrotas.
-- **WhatsApp:** enlace `https://wa.me/?text=…` con el resumen (fecha, club, quién va, plazas libres, lista de espera y enlace).
+- **WhatsApp:** enlace `https://wa.me/?text=…`. El texto depende de la fase:
+  - `open`: "¿Pádel el sáb 09/01 por la tarde?" + disponibles (con comentarios).
+  - `confirmed`: hora, club, quién juega, cuántos faltan y reserva.
+  - `cancelled`: aviso de cancelación.
 
 ## Estructura prevista
 ```
@@ -90,7 +103,7 @@ src/app/        rutas: /entrar, /, /quedadas/nueva, /quedadas/[id], /partidos/[i
                 /ranking, /jugadores/[id], /cara-a-cara, /admin; más manifest.ts
 src/lib/        score, elo, pairing, stats, whatsapp (+ *.test.ts): lógica pura, sin base de datos
 src/server/     db.ts, auth.ts, actions/*.ts
-src/middleware.ts
+src/proxy.ts
 supabase/schema.sql
 scripts/seed.mts (npm run seed -- --force: BORRA todo y mete datos ficticios; solo en padel-dev)
 ```
@@ -107,6 +120,11 @@ scripts/seed.mts (npm run seed -- --force: BORRA todo y mete datos ficticios; so
 ## Estado
 - [x] **Fase 1** — Plan y modelo de datos: repositorio Git, .gitignore, .env.example y este archivo.
 - [x] **Fase 2** — Proyecto Next, schema, seed, acceso por código, jugadores (admin), quedadas (crear/editar/cancelar, apuntarse con respuesta optimista, lista de espera), WhatsApp, PWA (manifest e iconos). Probado contra *padel-dev*: smoke test de rutas y Server Actions.
+  - Ajustes tras revisarla el usuario:
+    - Arreglado el formulario de jugadores en admin.
+    - Quedadas en dos fases (migración 002), con página `/quedadas/[id]/confirmar`.
+    - Página de error amable.
+    - Probado contra *padel-dev* con un script del flujo completo vía Server Actions (crear, apuntar 10, comentario, confirmar, reserva, desconfirmar, cancelar/reactivar, editar).
 - [ ] **Fase 3** — Parejas (`pairing`) y resultados (`score`) con confirmación.
 - [ ] **Fase 4** — Ranking (`elo`), estadísticas (`stats`) y admin.
 - [ ] **Fase 5** — Despliegue: GitHub, Vercel y Supabase prod; enlace para el grupo.

@@ -4,7 +4,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { ratingForLevel } from "../src/lib/levels.ts";
-import { madridToUtc, todayInMadrid } from "../src/lib/dates.ts";
+import { addDays, madridToUtc, todayInMadrid } from "../src/lib/dates.ts";
 
 const rawUrl = process.env.SUPABASE_URL;
 const url = rawUrl && new URL(rawUrl).origin; // tolera /rest/v1/ al final
@@ -44,12 +44,10 @@ const PLAYERS: [string, number][] = [
   ["Bea", 1],
 ];
 
-/** Fecha en Madrid a N días de hoy, a una hora dada → ISO UTC. */
-function daysFromToday(days: number, time: string): string {
-  const [y, m, d] = todayInMadrid().split("-").map(Number);
-  const date = new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
-  return madridToUtc(date, time).toISOString();
-}
+/** Día "YYYY-MM-DD" a N días de hoy (Madrid). */
+const dayFromToday = (days: number) => addDays(todayInMadrid(), days);
+/** Inicio (ISO UTC) a N días de hoy a una hora de Madrid. */
+const startFromToday = (days: number, time: string) => madridToUtc(dayFromToday(days), time).toISOString();
 
 /** Marca de tiempo de apuntado: i minutos después de "hace 2 días" (para fijar el orden). */
 const signupAt = (i: number) => new Date(Date.now() - 2 * 86400_000 + i * 60_000).toISOString();
@@ -76,21 +74,32 @@ async function main() {
     await db
       .from("events")
       .insert([
-        // 8 plazas, faltan 2
-        { starts_at: daysFromToday(2, "19:30"), venue: "Club Norte, pistas 3 y 4", slots: 8, created_by: id("Javi") },
-        // 4 plazas, completa con 1 en espera
-        { starts_at: daysFromToday(4, "10:00"), venue: "Polideportivo Sur", slots: 4, created_by: id("Lucía") },
-        // 4 plazas, recién creada
-        { starts_at: daysFromToday(7, "20:00"), venue: "Club Norte", slots: 4, created_by: id("Dani"), notes: "Traigo bolas nuevas" },
+        // Confirmada, 8 plazas, faltan 2
+        {
+          day: dayFromToday(2), time_slot: "tarde", status: "confirmed",
+          starts_at: startFromToday(2, "19:30"), venue: "Club Norte, pistas 3 y 4", slots: 8, created_by: id("Javi"),
+        },
+        // Confirmada, 4 plazas, completa con 1 de reserva
+        {
+          day: dayFromToday(4), time_slot: "manana", status: "confirmed",
+          starts_at: startFromToday(4, "10:00"), venue: "Polideportivo Sur", slots: 4, created_by: id("Lucía"),
+        },
+        // Buscando gente: solo día y franja
+        { day: dayFromToday(6), time_slot: "tarde", status: "open", created_by: id("Javi"), notes: "Mejor a partir de las 18:00" },
+        { day: dayFromToday(9), time_slot: "noche", status: "open", created_by: id("Dani") },
       ])
-      .select("id, slots"),
+      .select("id"),
     "crear quedadas",
-  ) as { id: string; slots: number }[];
+  ) as { id: string }[];
+
+  const signupsFor = (eventIndex: number, names: string[], notes: Record<string, string> = {}) =>
+    names.map((n, i) => ({ event_id: events[eventIndex].id, player_id: id(n), created_at: signupAt(i), note: notes[n] ?? null }));
 
   const signups = [
-    ...["Javi", "Lucía", "Dani", "Marta", "Pablo", "Elena"].map((n, i) => ({ event_id: events[0].id, player_id: id(n), created_at: signupAt(i) })),
-    ...["Lucía", "Rubén", "Nacho", "Carmen", "Sergio"].map((n, i) => ({ event_id: events[1].id, player_id: id(n), created_at: signupAt(i) })),
-    ...["Dani"].map((n, i) => ({ event_id: events[2].id, player_id: id(n), created_at: signupAt(i) })),
+    ...signupsFor(0, ["Javi", "Lucía", "Dani", "Marta", "Pablo", "Elena"]),
+    ...signupsFor(1, ["Lucía", "Rubén", "Nacho", "Carmen", "Sergio"]),
+    ...signupsFor(2, ["Javi", "Pablo", "Álex", "Marta", "Rubén"], { Pablo: "desde las 19", Rubén: "si salgo pronto" }),
+    ...signupsFor(3, ["Dani"]),
   ];
   ok(await db.from("signups").insert(signups), "crear apuntados");
 

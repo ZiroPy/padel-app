@@ -1,5 +1,7 @@
 import "server-only";
 import { check, db } from "./db";
+import { addDays, todayInMadrid } from "@/lib/dates";
+import { compareEvents } from "@/lib/events";
 import type { PadelEvent, Player, Signup } from "@/lib/types";
 
 const PLAYER_COLUMNS = "id, name, level, initial_rating, rating, active";
@@ -23,14 +25,15 @@ export async function getPlayer(id: string): Promise<Player | null> {
 export type EventWithSignups = PadelEvent & { signups: Signup[] };
 
 const EVENT_COLUMNS =
-  "id, starts_at, duration_min, venue, slots, created_by, status, notes, created_at, signups(player_id, created_at)";
+  "id, day, time_slot, starts_at, duration_min, venue, slots, created_by, status, notes, created_at, signups(player_id, created_at, note)";
 
-/** Quedadas que aún no han terminado (o terminaron hace menos de 12 h), de la más próxima a la más lejana. */
+/** Quedadas desde ayer en adelante, en orden cronológico (la página filtra las ya terminadas). */
 export async function listUpcomingEvents(now: Date): Promise<EventWithSignups[]> {
-  const from = new Date(now.getTime() - (12 + 5) * 3600_000).toISOString(); // margen por duración
-  return check(
-    await db().from("events").select(EVENT_COLUMNS).gte("starts_at", from).order("starts_at").limit(30),
+  const yesterday = addDays(todayInMadrid(now), -1);
+  const rows = check(
+    await db().from("events").select(EVENT_COLUMNS).gte("day", yesterday).order("day").limit(30),
   ) as EventWithSignups[];
+  return rows.sort(compareEvents);
 }
 
 export async function getEvent(id: string): Promise<EventWithSignups | null> {
@@ -43,7 +46,7 @@ export async function getEvent(id: string): Promise<EventWithSignups | null> {
 /** Clubes usados en las últimas quedadas, para sugerirlos al crear una nueva. */
 export async function recentVenues(): Promise<string[]> {
   const rows = check(
-    await db().from("events").select("venue").order("starts_at", { ascending: false }).limit(50),
+    await db().from("events").select("venue").not("venue", "is", null).order("day", { ascending: false }).limit(50),
   ) as { venue: string }[];
   return [...new Set(rows.map((r) => r.venue))].slice(0, 8);
 }

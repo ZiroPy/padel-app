@@ -1,37 +1,56 @@
 // Mensaje para compartir una quedada en WhatsApp mediante enlace wa.me (sin API ni bots).
 
-import { formatShort, formatEndTime } from "./dates.ts";
+import { formatDay, formatEndTime, formatShort } from "./dates.ts";
+import { timeSlotInfo } from "./events.ts";
+import type { EventStatus, TimeSlot } from "./types.ts";
 
 export type EventSummary = {
-  startsAt: string;
+  status: EventStatus;
+  day: string;
+  timeSlot: TimeSlot;
+  startsAt: string | null;
   durationMin: number;
-  venue: string;
-  slots: number;
-  cancelled: boolean;
-  confirmed: string[]; // nombres de titulares, en orden
-  waitlist: string[]; // nombres en lista de espera, en orden
+  venue: string | null;
+  slots: number | null;
+  players: { name: string; note: string | null }[]; // en orden de apuntado
   link: string; // enlace directo a la quedada
 };
 
+const withNote = (p: { name: string; note: string | null }) => (p.note ? `${p.name} (${p.note})` : p.name);
+
 export function buildEventMessage(e: EventSummary): string {
-  const when = `${formatShort(e.startsAt)}-${formatEndTime(e.startsAt, e.durationMin)}`;
-  if (e.cancelled) {
-    return [`❌ *Pádel CANCELADO · ${when}*`, `📍 ${e.venue}`, `👉 ${e.link}`].join("\n");
+  const slotPhrase = timeSlotInfo(e.timeSlot).phrase;
+  const when =
+    e.startsAt !== null
+      ? `${formatShort(e.startsAt)}-${formatEndTime(e.startsAt, e.durationMin)}`
+      : `${formatDay(e.day)} ${slotPhrase}`;
+
+  if (e.status === "cancelled") {
+    return [`❌ *Pádel CANCELADO · ${when}*`, `👉 ${e.link}`].join("\n");
   }
 
-  const free = Math.max(0, e.slots - e.confirmed.length);
+  if (e.status === "open" || e.startsAt === null || e.slots === null || e.venue === null) {
+    return [
+      `🎾 *¿Pádel el ${formatDay(e.day)} ${slotPhrase}?*`,
+      e.players.length > 0
+        ? `🙋 Disponibles (${e.players.length}): ${e.players.map(withNote).join(", ")}`
+        : "🙋 Aún no se ha apuntado nadie",
+      "🕒 Hora y club, cuando sepamos cuántos somos",
+      `👉 Apúntate si puedes: ${e.link}`,
+    ].join("\n");
+  }
+
+  const playing = e.players.slice(0, e.slots);
+  const reserve = e.players.slice(e.slots);
+  const free = e.slots - playing.length;
   const lines = [
-    `🎾 *Pádel ${when}*`,
+    `✅ *Pádel confirmado · ${when}*`,
     `📍 ${e.venue} · ${e.slots} plazas`,
-    e.confirmed.length > 0
-      ? `✅ Van (${e.confirmed.length}): ${e.confirmed.join(", ")}`
-      : "✅ Aún no se ha apuntado nadie",
+    playing.length > 0 ? `👥 Juegan (${playing.length}): ${playing.map(withNote).join(", ")}` : "👥 Aún no hay nadie",
     free > 0 ? `🙋 ${free === 1 ? "Falta 1" : `Faltan ${free}`}` : "🔒 Completo",
   ];
-  if (e.waitlist.length > 0) {
-    lines.push(`⏳ Espera: ${e.waitlist.join(", ")}`);
-  }
-  lines.push(`👉 Apúntate aquí: ${e.link}`);
+  if (reserve.length > 0) lines.push(`⏳ Reserva: ${reserve.map((p) => p.name).join(", ")}`);
+  lines.push(`👉 ${e.link}`);
   return lines.join("\n");
 }
 

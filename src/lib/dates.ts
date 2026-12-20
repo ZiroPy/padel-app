@@ -87,3 +87,32 @@ export function formatEndTime(iso: string, durationMin: number): string {
 export function todayInMadrid(now: Date = new Date()): string {
   return utcToMadridInputs(now.toISOString()).date;
 }
+
+function parseDay(day: string): { year: number; month: number; day: number } {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!d) throw new Error(`Día no válido: ${day}`);
+  return { year: +d[1], month: +d[2], day: +d[3] };
+}
+
+/** "2027-01-09" → "sáb 09/01" */
+export function formatDay(day: string): string {
+  const p = parseDay(day);
+  return `${WEEKDAYS_SHORT[weekday(p)]} ${pad(p.day)}/${pad(p.month)}`;
+}
+
+/** "2027-01-09" → "sábado 9 de enero" */
+export function formatDayLong(day: string): string {
+  const p = parseDay(day);
+  return `${WEEKDAYS_LONG[weekday(p)]} ${p.day} de ${MONTHS[p.month - 1]}`;
+}
+
+/** Hora "10:00" (Madrid) de un instante ISO. */
+export function formatTime(iso: string): string {
+  return utcToMadridInputs(iso).time;
+}
+
+/** Suma días a "YYYY-MM-DD". */
+export function addDays(day: string, days: number): string {
+  const p = parseDay(day);
+  return new Date(Date.UTC(p.year, p.month - 1, p.day + days)).toISOString().slice(0, 10);
+}

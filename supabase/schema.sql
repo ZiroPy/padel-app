@@ -2,6 +2,8 @@
 -- Pádel del grupo · esquema de base de datos
 -- Cómo usarlo: Supabase → SQL Editor → New query → pega TODO este
 -- archivo → Run. Se puede ejecutar varias veces sin romper nada.
+-- Ya incluye las migraciones de supabase/migrations/: en un proyecto
+-- NUEVO basta con este archivo; las migraciones son para proyectos antiguos.
 -- ============================================================
 
 -- Jugadores del grupo (solo nombre o mote: nada de teléfonos ni emails)
@@ -15,24 +17,31 @@ create table if not exists players (
   created_at     timestamptz not null default now()
 );
 
--- Quedadas
+-- Quedadas, en dos fases:
+--   open      = "buscando gente": solo día + franja; apuntarse sin límite
+--   confirmed = hora, club y plazas fijados (los N primeros juegan, el resto reserva)
 create table if not exists events (
   id           uuid primary key default gen_random_uuid(),
-  starts_at    timestamptz not null,
+  day          date not null,
+  time_slot    text not null constraint events_time_slot_check check (time_slot in ('manana', 'tarde', 'noche')),
+  starts_at    timestamptz,
   duration_min smallint not null default 90 check (duration_min between 30 and 300),
-  venue        text not null check (length(btrim(venue)) between 1 and 80),
-  slots        smallint not null check (slots in (4, 8)),
+  venue        text check (length(btrim(venue)) between 1 and 80),
+  slots        smallint check (slots in (4, 8)),
   created_by   uuid references players(id) on delete set null,
-  status       text not null default 'open' check (status in ('open', 'cancelled')),
+  status       text not null default 'open' constraint events_status_check check (status in ('open', 'confirmed', 'cancelled')),
   notes        text check (notes is null or length(notes) <= 300),
-  created_at   timestamptz not null default now()
+  created_at   timestamptz not null default now(),
+  constraint events_confirmed_complete
+    check (status <> 'confirmed' or (starts_at is not null and venue is not null and slots is not null))
 );
-create index if not exists events_starts_at_idx on events (starts_at);
+create index if not exists events_day_idx on events (day);
 
--- Apuntados. Orden por created_at: los N primeros son titulares, el resto lista de espera.
+-- Apuntados. Orden por created_at: en una quedada confirmada los N primeros juegan, el resto reserva.
 create table if not exists signups (
   event_id   uuid not null references events(id) on delete cascade,
   player_id  uuid not null references players(id) on delete cascade,
+  note       text constraint signups_note_check check (note is null or length(note) <= 60),
   created_at timestamptz not null default clock_timestamp(),
   primary key (event_id, player_id)
 );

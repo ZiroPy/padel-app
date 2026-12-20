@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { SignupPanel } from "@/components/SignupPanel";
 import { badge, btn, card } from "@/components/ui";
-import { formatEndTime, formatShort } from "@/lib/dates";
-import { isUpcoming, signupClosedReason } from "@/lib/events";
+import { formatEventWhen, isUpcoming, signupClosedReason } from "@/lib/events";
 import { getCurrentPlayer } from "@/server/auth";
 import { listPlayers, listUpcomingEvents } from "@/server/queries";
 import { requestNow, withNames } from "@/server/view";
@@ -32,35 +31,37 @@ export default async function HomePage() {
         <div className={`${card} text-center text-muted`}>
           <p className="text-4xl">🎾</p>
           <p className="mt-2">No hay quedadas a la vista.</p>
-          <p className="text-sm">Crea una y compártela en el grupo.</p>
+          <p className="text-sm">Propón un día y compártelo en el grupo.</p>
         </div>
       ) : (
         <ul className="space-y-4">
           {upcoming.map((event) => {
-            const closedReason = signupClosedReason(event, now);
             const cancelled = event.status === "cancelled";
+            const confirmed = event.status === "confirmed";
             return (
               <li key={event.id} className={`${card} ${cancelled ? "opacity-60" : ""}`}>
                 <Link href={`/quedadas/${event.id}`} className="mb-3 block">
                   <div className="flex items-start justify-between gap-2">
-                    <p className="text-lg font-semibold capitalize">
-                      {formatShort(event.starts_at)}–{formatEndTime(event.starts_at, event.duration_min)}
-                    </p>
+                    <p className="text-lg font-semibold first-letter:uppercase">{formatEventWhen(event)}</p>
                     {cancelled ? (
                       <span className={badge.danger}>Cancelada</span>
+                    ) : confirmed ? (
+                      <span className={badge.ok}>Confirmada</span>
                     ) : (
-                      <span className="text-sm text-muted">Ver ›</span>
+                      <span className={badge.warn}>Buscando gente</span>
                     )}
                   </div>
-                  <p className="text-sm text-muted">📍 {event.venue}</p>
+                  <p className="text-sm text-muted">
+                    {confirmed ? `📍 ${event.venue}` : "Hora y club por decidir"} · <span className="underline">Ver</span>
+                  </p>
                 </Link>
                 {!cancelled && (
                   <SignupPanel
                     eventId={event.id}
-                    slots={event.slots}
+                    slots={confirmed ? event.slots : null}
                     signups={withNames(event.signups, players)}
                     me={me && { id: me.id, name: me.name }}
-                    closedReason={closedReason}
+                    closedReason={signupClosedReason(event, now)}
                     variant="compact"
                   />
                 )}

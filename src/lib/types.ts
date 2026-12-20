@@ -9,14 +9,19 @@ export type Player = {
   active: boolean;
 };
 
-export type EventStatus = "open" | "cancelled";
+/** open = buscando gente · confirmed = hora, club y plazas fijados · cancelled */
+export type EventStatus = "open" | "confirmed" | "cancelled";
+
+export type TimeSlot = "manana" | "tarde" | "noche";
 
 export type PadelEvent = {
   id: string;
-  starts_at: string; // ISO UTC
+  day: string; // "YYYY-MM-DD" (día en Madrid)
+  time_slot: TimeSlot;
+  starts_at: string | null; // ISO UTC; null hasta confirmar
   duration_min: number;
-  venue: string;
-  slots: 4 | 8;
+  venue: string | null; // null hasta confirmar
+  slots: 4 | 8 | null; // null hasta confirmar
   created_by: string | null;
   status: EventStatus;
   notes: string | null;
@@ -26,6 +31,7 @@ export type PadelEvent = {
 export type Signup = {
   player_id: string;
   created_at: string;
+  note: string | null; // comentario corto: "desde las 19"
 };
 
 /** Apuntado con nombre ya resuelto, para pintar listas. */

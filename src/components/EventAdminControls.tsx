@@ -1,6 +1,6 @@
 "use client";
 import { useState, useTransition } from "react";
-import { adminSetSignup, setEventCancelled } from "@/server/actions/events";
+import { adminSetSignup, reopenEvent, setEventCancelled } from "@/server/actions/events";
 import type { ActionResult } from "@/lib/types";
 import { btn, input } from "./ui";
 
@@ -31,6 +31,27 @@ export function CancelEventButton({ eventId, cancelled }: { eventId: string; can
         }}
       >
         {cancelled ? "Reactivar" : "Cancelar quedada"}
+      </button>
+      {error && <p className="mt-1 text-sm text-danger">{error}</p>}
+    </div>
+  );
+}
+
+/** Volver a "buscando gente" si se confirmó antes de tiempo. */
+export function ReopenEventButton({ eventId }: { eventId: string }) {
+  const { pending, error, run } = useAction();
+  return (
+    <div>
+      <button
+        type="button"
+        disabled={pending}
+        className={`w-full ${btn.small}`}
+        onClick={() => {
+          if (!confirm("¿Volver a «buscando gente»? Se quitará la hora (club y plazas se recuerdan).")) return;
+          run(() => reopenEvent(eventId));
+        }}
+      >
+        Desconfirmar (volver a buscar gente)
       </button>
       {error && <p className="mt-1 text-sm text-danger">{error}</p>}
     </div>

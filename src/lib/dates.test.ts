@@ -42,3 +42,20 @@ describe("formatos", () => {
     expect(todayInMadrid(new Date("2027-01-09T23:30:00.000Z"))).toBe("2027-01-10");
   });
 });
+
+describe("días sin hora", () => {
+  it("formatDay / formatDayLong", async () => {
+    const { formatDay, formatDayLong } = await import("./dates.ts");
+    expect(formatDay("2027-01-09")).toBe("sáb 09/01");
+    expect(formatDayLong("2027-01-09")).toBe("sábado 9 de enero");
+  });
+  it("addDays cruza meses y años", async () => {
+    const { addDays } = await import("./dates.ts");
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDays("2027-03-01", -1)).toBe("2027-02-28");
+  });
+  it("formatTime", async () => {
+    const { formatTime } = await import("./dates.ts");
+    expect(formatTime("2027-07-10T17:30:00.000Z")).toBe("19:30");
+  });
+});

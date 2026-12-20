@@ -1,11 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { AdminSignupControls, CancelEventButton } from "@/components/EventAdminControls";
+import {
+  AdminSignupControls,
+  CancelEventButton,
+  ReopenEventButton,
+} from "@/components/EventAdminControls";
 import { SignupPanel } from "@/components/SignupPanel";
 import { badge, btn, card } from "@/components/ui";
-import { formatEndTime, formatLong } from "@/lib/dates";
-import { signupClosedReason } from "@/lib/events";
-import { splitSignups } from "@/lib/signups";
+import { formatEventWhen, signupClosedReason } from "@/lib/events";
+import { sortSignups } from "@/lib/signups";
 import { buildEventMessage, whatsappUrl } from "@/lib/whatsapp";
 import { getCurrentPlayer, isAdmin } from "@/server/auth";
 import { getEvent, listPlayers } from "@/server/queries";
@@ -24,20 +27,22 @@ export default async function EventPage({ params }: PageProps<"/quedadas/[id]">)
   ]);
   if (!event) notFound();
 
-  const signups = withNames(event.signups, players);
-  const { confirmed, waitlist } = splitSignups(signups, event.slots);
+  const signups = sortSignups(withNames(event.signups, players));
   const cancelled = event.status === "cancelled";
+  const confirmed = event.status === "confirmed";
+  const closedReason = signupClosedReason(event, now);
   const canManage = admin || (!!me && event.created_by === me.id);
   const creator = players.find((p) => p.id === event.created_by);
 
   const message = buildEventMessage({
+    status: event.status,
+    day: event.day,
+    timeSlot: event.time_slot,
     startsAt: event.starts_at,
     durationMin: event.duration_min,
     venue: event.venue,
     slots: event.slots,
-    cancelled,
-    confirmed: confirmed.map((s) => s.name),
-    waitlist: waitlist.map((s) => s.name),
+    players: signups.map((s) => ({ name: s.name, note: s.note })),
     link: await groupLinkTo(`/quedadas/${event.id}`),
   });
 
@@ -49,33 +54,52 @@ export default async function EventPage({ params }: PageProps<"/quedadas/[id]">)
 
       <header className="space-y-1">
         <div className="flex items-start justify-between gap-2">
-          <h1 className="text-2xl font-bold first-letter:uppercase">{formatLong(event.starts_at)}</h1>
-          {cancelled && <span className={badge.danger}>Cancelada</span>}
+          <h1 className="text-2xl font-bold first-letter:uppercase">{formatEventWhen(event, "long")}</h1>
+          {cancelled ? (
+            <span className={badge.danger}>Cancelada</span>
+          ) : confirmed ? (
+            <span className={badge.ok}>Confirmada</span>
+          ) : (
+            <span className={badge.warn}>Buscando gente</span>
+          )}
         </div>
-        <p className="text-muted">
-          📍 {event.venue} · hasta las {formatEndTime(event.starts_at, event.duration_min)}
-        </p>
+        {confirmed ? (
+          <p className="text-muted">📍 {event.venue}</p>
+        ) : (
+          !cancelled && (
+            <p className="text-muted">
+              Hora y club por decidir.{" "}
+              {creator ? `${creator.name} confirmará` : "Se confirmarán"} cuando se sepa cuántos sois.
+            </p>
+          )
+        )}
         {event.notes && <p className="text-sm">📝 {event.notes}</p>}
-        {creator && <p className="text-xs text-muted">Creada por {creator.name}</p>}
+        {creator && <p className="text-xs text-muted">Propuesta por {creator.name}</p>}
       </header>
 
       <section className={card}>
-        <h2 className="mb-3 font-semibold">Jugadores</h2>
+        <h2 className="mb-3 font-semibold">{confirmed ? "Jugadores" : "¿Quién puede?"}</h2>
         <SignupPanel
           eventId={event.id}
-          slots={event.slots}
+          slots={confirmed ? event.slots : null}
           signups={signups}
           me={me && { id: me.id, name: me.name }}
-          closedReason={signupClosedReason(event, now)}
+          closedReason={closedReason}
           variant="full"
         />
       </section>
+
+      {canManage && !cancelled && !confirmed && !closedReason && (
+        <Link href={`/quedadas/${event.id}/confirmar`} className={`w-full ${btn.primary}`}>
+          ✅ Confirmar hora, club y plazas
+        </Link>
+      )}
 
       <a href={whatsappUrl(message)} target="_blank" rel="noopener noreferrer" className={`w-full ${btn.whatsapp}`}>
         Compartir en WhatsApp
       </a>
 
-      {!cancelled && confirmed.length === event.slots && (
+      {confirmed && event.slots !== null && signups.length >= event.slots && (
         <section className={`${card} text-sm text-muted`}>
           ✅ Quedada completa. Las parejas equilibradas llegarán en la fase 3.
         </section>
@@ -89,6 +113,7 @@ export default async function EventPage({ params }: PageProps<"/quedadas/[id]">)
             </Link>
             <CancelEventButton eventId={event.id} cancelled={cancelled} />
           </div>
+          {confirmed && !closedReason && <ReopenEventButton eventId={event.id} />}
           {admin && !cancelled && (
             <div className={card}>
               <h2 className="mb-2 text-sm font-semibold text-muted">Admin · apuntar o borrar a otro</h2>

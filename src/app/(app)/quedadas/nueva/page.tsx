@@ -1,29 +1,32 @@
 import Link from "next/link";
-import { connection } from "next/server";
 import { EventForm } from "@/components/EventForm";
 import { todayInMadrid } from "@/lib/dates";
 import { createEvent } from "@/server/actions/events";
 import { getCurrentPlayer } from "@/server/auth";
-import { recentVenues } from "@/server/queries";
+import { requestNow } from "@/server/view";
 
 export const metadata = { title: "Nueva quedada" };
 
 export default async function NewEventPage() {
-  await connection();
-  const [me, venues] = await Promise.all([getCurrentPlayer(), recentVenues()]);
+  const now = await requestNow();
+  const me = await getCurrentPlayer();
 
   return (
     <div className="space-y-5 pt-2">
       <Link href="/" className="text-sm text-muted">
         ‹ Quedadas
       </Link>
-      <h1 className="text-2xl font-bold">Nueva quedada</h1>
+      <div>
+        <h1 className="text-2xl font-bold">Nueva quedada</h1>
+        <p className="text-sm text-muted">
+          Solo el día y la franja. La hora, el club y las plazas se deciden al confirmar, cuando se sepa cuántos sois.
+        </p>
+      </div>
       <EventForm
         action={createEvent}
-        venues={venues}
+        submitLabel="Crear y buscar gente"
         showJoinMe={!!me}
-        submitLabel="Crear quedada"
-        defaults={{ date: todayInMadrid(), time: "19:00", venue: venues[0] ?? "", slots: 4, duration: 90, notes: "" }}
+        plan={{ day: todayInMadrid(new Date(now)), time_slot: "tarde", notes: "" }}
       />
     </div>
   );
